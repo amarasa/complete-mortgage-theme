@@ -19,7 +19,8 @@ function kld_accessible_social_links_buffer($html)
 
     $dom = new DOMDocument();
     libxml_use_internal_errors(true);
-    $encoded = mb_convert_encoding($html, 'HTML-ENTITIES', 'UTF-8');
+    // Declare UTF-8 so non-ASCII characters are kept as real characters on output.
+    $encoded = '<?xml encoding="UTF-8">' . $html;
 
     // Wrap to keep DOM happy, but preserve the original HTML structure
     $dom->loadHTML(
@@ -27,6 +28,13 @@ function kld_accessible_social_links_buffer($html)
         LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD
     );
     libxml_clear_errors();
+
+    // Remove the encoding declaration node added above.
+    foreach (iterator_to_array($dom->childNodes) as $kld_node) {
+        if ($kld_node->nodeType === XML_PI_NODE) {
+            $dom->removeChild($kld_node);
+        }
+    }
 
     // Map known social domains to readable labels
     $domainMap = [
@@ -119,7 +127,19 @@ function kld_accessible_social_links_buffer($html)
     }
 
     // Return the full HTML document
-    return $dom->saveHTML() ?: $html;
+    // Serialize node by node so non-ASCII characters stay as real characters
+    // (a whole-document saveHTML() turns them into named entities).
+    $full = $dom->saveHTML();
+    if (!$full) return $html;
+    $out = '';
+    if (preg_match('/^<!DOCTYPE[^>]*>\s*/i', $full, $kld_dt)) {
+        $out = $kld_dt[0];
+    }
+    foreach ($dom->childNodes as $kld_child) {
+        if ($kld_child->nodeType === XML_DOCUMENT_TYPE_NODE) continue;
+        $out .= $dom->saveHTML($kld_child);
+    }
+    return $out !== '' ? $out : $full;
 }
 
 // Small polyfill/helper for older PHP versions.
